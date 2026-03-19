@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Notificaciones IoT</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  
+</head>
+<body>
+  <h2>Activar notificaciones del sistema</h2>
+  <button onclick="activar()">Activar notificaciones</button>
+  <canvas id="grafica" width="600" height="300"></canvas>
+  <div id="log" style="white-space: pre-wrap; font-size: 12px;"></div>
+
+  <script type="module">
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/firebase-messaging-sw.js')
+        .then(reg => {
+          console.log("Service Worker registrado:", reg);
+        
+          if (!navigator.serviceWorker.controller) {
+            console.log("🔄 Recargando para activar SW...");
+            location.reload();
+          }
+        })
+        .catch(err => {
+          console.error("Error registrando SW:", err);
+        });
+    }
+
+    function log(msg) {
+      console.log(msg);
+      document.getElementById("log").innerText += msg + "\n";
+    }
+
+    document.getElementById("log").innerText = "🔥 SCRIPT INICIADO\n";
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js";
+    import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/12.10.0/firebase-messaging.js";
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/firebase-messaging-sw.js')
+        .then(reg => {
+          console.log("Service Worker registrado:", reg);
+        })
+        .catch(err => {
+          console.error("Error registrando SW:", err);
+        });
+    }
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBTJ0GJ1rBdtstvnbq-apkPEH7HzwOBnUw",
+      authDomain: "temperaturelab-4ba8b.firebaseapp.com",
+      projectId: "temperaturelab-4ba8b",
+      storageBucket: "temperaturelab-4ba8b.firebasestorage.app",
+      messagingSenderId: "563995311432",
+      appId: "1:563995311432:web:366e4938a55b9968b9877d"
+    };
+    const app = initializeApp(firebaseConfig);
+    console.log("🔥 Firebase inicializado");
+
+    const messaging = getMessaging(app);
+    console.log("🔥 Messaging listo");
+
+    async function activar() {
+      try {
+        log("👉 Pidiendo permiso...");
+        const permiso = await Notification.requestPermission();
+        log("👉 Permiso:" + permiso);
+          
+        if (permiso !== "granted") {
+          alert("Permiso denegado");
+          return;
+        }
+      
+        log("👉 Esperando SW listo...");
+        const registration = await navigator.serviceWorker.ready;
+        log("👉 SW listo:" + registration);
+      
+        log("👉 Obteniendo token...");
+        const token = await getToken(messaging, {
+          vapidKey: "BF_2SfXdIy7wpn3Jek7-1N8eTRgytc0SiiEBcvcbPoDsYlVuDJcwqBDySMLRE8nx8hrSw2m-5SGRpbBXy-VLmzg",
+          serviceWorkerRegistration: registration
+        });
+      
+        log("✅ TOKEN:" + token);
+      
+        if (!token) {
+          console.error("❌ TOKEN NULL");
+          alert("❌ No se generó token");
+          return;
+        }
+      
+        log("👉 Enviando token al server...");
+        const res = await fetch("https://suzy-hipper-textually.ngrok-free.dev/token", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true"
+          },
+          body: JSON.stringify({ token })
+        });
+      
+        console.log("👉 Respuesta server:"+ res.status);
+      
+        alert("✅ Notificaciones activadas");
+      
+      } catch (error) {
+        console.error("❌ ERROR:", error);
+        alert("Error al activar notificaciones");
+      }
+    }
+
+    window.activar = activar;
+    
+    (async () => {
+      try {
+        console.log("🔄 Auto chequeando token...");
+
+        const registration = await navigator.serviceWorker.ready;
+
+        const token = await getToken(messaging, {
+          vapidKey: "BF_2SfXdIy7wpn3Jek7-1N8eTRgytc0SiiEBcvcbPoDsYlVuDJcwqBDySMLRE8nx8hrSw2m-5SGRpbBXy-VLmzg",
+          serviceWorkerRegistration: registration
+        });
+
+        if (token) {
+          console.log("🔁 Token existente:", token);
+
+          await fetch("https://suzy-hipper-textually.ngrok-free.dev/token", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ token })
+          });
+
+          console.log("📡 Token reenviado automáticamente");
+        }
+
+      } catch (err) {
+        console.log("⚠️ No se pudo recuperar token:", err);
+      }
+    })();
+
+    onMessage(messaging, (payload) => {
+      alert(payload.notification.title + " - " + payload.notification.body);
+    });
+
+    // =========================
+    // 📊 DASHBOARD
+    // =========================
+
+    const ctx = document.getElementById("grafica").getContext("2d");
+
+    let chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [{
+          label: "Temperatura",
+          data: []
+        }]
+      }
+    });
+
+    async function cargarDatos() {
+      const res = await fetch("https://suzy-hipper-textually.ngrok-free.dev/datos");
+      const data = await res.json();
+
+      const filtrados = data.filter(d => d.temperature != null);
+
+      const labels = filtrados.map(d => d.timestamp).reverse();
+      const temps = filtrados.map(d => d.temperature).reverse();
+
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = temps;
+      chart.update();
+    }
+
+    setInterval(cargarDatos, 5000);
+    cargarDatos();
+  </script>
+</body>
+</html>
