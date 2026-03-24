@@ -1,51 +1,147 @@
 <!DOCTYPE html>
-<html>
+<html lang="es" class="h-full bg-slate-50">
 <head>
-  <title>Notificaciones IoT</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   
+  <title>Monitoreo de Temperatura</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="manifest" href="/manifest.json">
+  
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-messaging-compat.js"></script>
+  
+  <style>
+    /* Estilo para el spinner de carga circular */
+    .loader {
+      border: 3px solid #f3f3f3;
+      border-top: 3px solid #3b82f6; /* color azul de Tailwind */
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
 </head>
-<body>
-  <h2>Activar notificaciones del sistema</h2>
-  <button onclick="activar()">Activar notificaciones</button>
-  <canvas id="grafica" width="600" height="300"></canvas>
-  <div id="log" style="white-space: pre-wrap; font-size: 12px;"></div>
+<body class="h-full">
 
-  <script type="module">
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/firebase-messaging-sw.js')
-        .then(reg => {
-          console.log("Service Worker registrado:", reg);
+  <dialog id="permisoDialog" class="backdrop:bg-black/60 p-0 rounded-2xl shadow-2xl border-0 overflow-hidden w-[90%] max-w-lg">
+    <div class="p-10 text-center">
+      <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-blue-100 mb-6">
+        <svg class="h-10 w-10 text-blue-600" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7a6.75 6.75 0 00-13.5 0v.7c0 2.512-.72 4.867-1.996 6.848a23.848 23.848 0 005.454 1.31M16.035 19.097A6.072 6.072 0 0112 21.375a6.072 6.072 0 01-4.035-2.278M19.95 19.097A19.952 19.952 0 0012 20.035a19.952 19.952 0 00-7.95-0.938" />
+        </svg>
+      </div>
+      <h3 class="text-3xl font-extrabold text-slate-900 tracking-tight mb-4">Activar Notificaciones</h3>
+      <p class="text-lg text-slate-600 mb-10">Para recibir alertas críticas de temperatura en tiempo real, es necesario conceder permiso de notificaciones.</p>
+      
+      <button id="btnActivar" class="flex w-full items-center justify-center gap-x-3 rounded-xl bg-blue-600 px-8 py-4 text-xl font-semibold text-white shadow-sm hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 transition-all duration-150 active:scale-95">
+        <span id="btnText">Activar Alertas</span>
+        <div id="btnLoader" class="loader hidden"></div>
+      </button>
+    </div>
+  </dialog>
+
+  <div id="dashboardContent" class="min-h-full">
+    
+    <header class="bg-white shadow-sm ring-1 ring-slate-900/5">
+      <nav class="mx-auto max-w-7xl px-6 py-5 flex items-center justify-between">
+        <div class="flex items-center gap-x-3">
+          <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Monitoreo Térmico Laboratorio</h1>
+        </div>
+        <div class="flex items-center gap-x-3 text-sm font-medium">
+          <span class="flex items-center gap-x-2 rounded-full bg-emerald-50 px-3 py-1 text-emerald-700 ring-1 ring-inset ring-emerald-600/10">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+            Sistema Conectado
+          </span>
+          <span id="txtToken" class="text-slate-500 max-w-[150px] truncate text-xs">Token: Pendiente</span>
+        </div>
+      </nav>
+    </header>
+
+    <main class="mx-auto max-w-7xl p-6 lg:p-10">
+      
+      <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 mb-10">
         
-          if (!navigator.serviceWorker.controller) {
-            console.log("🔄 Recargando para activar SW...");
-            location.reload();
-          }
-        })
-        .catch(err => {
-          console.error("Error registrando SW:", err);
-        });
-    }
+        <div class="bg-white p-12 rounded-2xl shadow-sm ring-1 ring-slate-900/5 flex items-start gap-x-8">
+          <div>
+            <p class="text-sm font-medium text-slate-500 mb-1">Temperatura Actual</p>
+            <p id="tempValue" class="text-5xl font-extrabold tracking-tight text-slate-950">--°C</p>
+          </div>
+        </div>
+        
+        <div class="bg-white p-8 rounded-2xl shadow-sm ring-1 ring-slate-900/5 flex items-start gap-x-6">
+          <div class="p-4 bg-orange-50 text-orange-600 rounded-xl">
+            <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+            </svg>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-slate-500 mb-1">Motor de Reglas</p>
+            <p id="reglaStatus" class="text-2xl font-bold text-emerald-600">Vigilando</p>
+            <p class="text-xs text-slate-500 mt-1">Alerta si 3x consecutivas > 30°C</p>
+          </div>
+        </div>
 
-    function log(msg) {
-      console.log(msg);
-      document.getElementById("log").innerText += msg + "\n";
-    }
 
-    document.getElementById("log").innerText = "🔥 SCRIPT INICIADO\n";
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.10.0/firebase-app.js";
-    import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/12.10.0/firebase-messaging.js";
+      </div>
 
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/firebase-messaging-sw.js')
-        .then(reg => {
-          console.log("Service Worker registrado:", reg);
-        })
-        .catch(err => {
-          console.error("Error registrando SW:", err);
-        });
-    }
+      <div class="bg-white p-8 rounded-2xl shadow-sm ring-1 ring-slate-900/5 mb-10">
+        <h2 class="text-xl font-semibold text-slate-900 mb-6 tracking-tight">Tendencia Térmica Histórica (FCM Simulación Cancún)</h2>
+        <div class="h-[350px]">
+          <canvas id="temperaturaChart"></canvas>
+        </div>
+      </div>
 
+      <div class="bg-white p-8 rounded-2xl shadow-sm ring-1 ring-slate-900/5 overflow-hidden">
+        <h2 class="text-xl font-semibold text-slate-900 mb-6 tracking-tight">Últimos 10 Registros</h2>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200">
+            <thead class="bg-slate-50">
+              <tr>
+                <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Timestamp</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Temp (°C)</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Estado</th>
+              </tr>
+            </thead>
+            <tbody id="tablaCuerpo" class="bg-white divide-y divide-slate-200 text-sm">
+              </tbody>
+          </table>
+        </div>
+      </div>
+
+    </main>
+  </div>
+  <button onclick="document.getElementById('logPanel').classList.toggle('hidden')" 
+          class="fixed bottom-5 right-5 bg-slate-800 text-white p-3 rounded-full shadow-lg z-[200]">
+    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+  </button>
+
+  <div id="logPanel" class="fixed inset-0 bg-black/90 text-green-400 font-mono text-xs p-6 z-[300] hidden overflow-y-auto">
+    <div class="flex justify-between mb-4 border-b border-green-900 pb-2">
+      <span class="text-lg font-bold">SYSTEM_LOGS</span>
+      <button onclick="document.getElementById('logPanel').classList.add('hidden')" class="text-white bg-red-600 px-2 rounded font-sans">CERRAR</button>
+    </div>
+    <div id="logContent"></div>
+  </div>
+
+
+  <script>
+    // --- Configuración e Inicialización ---
+    
+    // Cambiar a tu URL de ngrok real
+    const NGROK_URL = "https://suzy-hipper-textually.ngrok-free.dev";
+    
+    // Configuración Firebase (Reemplazar con tus credenciales reales)
     const firebaseConfig = {
       apiKey: "AIzaSyBTJ0GJ1rBdtstvnbq-apkPEH7HzwOBnUw",
       authDomain: "temperaturelab-4ba8b.firebaseapp.com",
@@ -54,130 +150,333 @@
       messagingSenderId: "563995311432",
       appId: "1:563995311432:web:366e4938a55b9968b9877d"
     };
-    const app = initializeApp(firebaseConfig);
-    console.log("🔥 Firebase inicializado");
+    
+    // VAPID KEY (Reemplazar con tu llave pública real)
+    const vapidKey = "BF_2SfXdIy7wpn3Jek7-1N8eTRgytc0SiiEBcvcbPoDsYlVuDJcwqBDySMLRE8nx8hrSw2m-5SGRpbBXy-VLmzg";
 
-    const messaging = getMessaging(app);
-    console.log("🔥 Messaging listo");
+    firebase.initializeApp(firebaseConfig);
+    const messaging = firebase.messaging();
+    let myChart; // Referencia global al gráfico
+    let tokenValidado = false;
 
-    async function activar() {
+    // --- Referencias UI ---
+    const dialog = document.getElementById("permisoDialog");
+    const dashboard = document.getElementById("dashboardContent");
+    const btnActivar = document.getElementById("btnActivar");
+    const btnText = document.getElementById("btnText");
+    const btnLoader = document.getElementById("btnLoader");
+    const txtToken = document.getElementById("txtToken");
+    const tempValue = document.getElementById("tempValue");
+    const reglaStatus = document.getElementById("reglaStatus");
+
+    // --- Lógica Principal de Carga de Página ---
+    
+    // Al cargar, decidimos qué mostrar
+    window.onload = async () => {
+      screenLog("🚀 Fase 1: Iniciando sistema...");
+
       try {
-        log("👉 Pidiendo permiso...");
-        const permiso = await Notification.requestPermission();
-        log("👉 Permiso:" + permiso);
-          
-        if (permiso !== "granted") {
-          alert("Permiso denegado");
-          return;
-        }
-      
-        log("👉 Esperando SW listo...");
-        const registration = await navigator.serviceWorker.ready;
-        log("👉 SW listo:" + registration);
-      
-        log("👉 Obteniendo token...");
-        const token = await getToken(messaging, {
-          vapidKey: "BF_2SfXdIy7wpn3Jek7-1N8eTRgytc0SiiEBcvcbPoDsYlVuDJcwqBDySMLRE8nx8hrSw2m-5SGRpbBXy-VLmzg",
-          serviceWorkerRegistration: registration
-        });
-      
-        log("✅ TOKEN:" + token);
-      
-        if (!token) {
-          console.error("❌ TOKEN NULL");
-          alert("❌ No se generó token");
-          return;
-        }
-      
-        log("👉 Enviando token al server...");
-        const res = await fetch("https://suzy-hipper-textually.ngrok-free.dev/token", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "ngrok-skip-browser-warning": "true"
-          },
-          body: JSON.stringify({ token })
-        });
-      
-        console.log("👉 Respuesta server:"+ res.status);
-      
-        alert("✅ Notificaciones activadas");
-      
-      } catch (error) {
-        console.error("❌ ERROR:", error);
-        alert("Error al activar notificaciones");
+        await actualizarDashboard();
+      } catch (e) {
+        screenLog("⚠️ Error en carga inicial: " + e.message, "error");
       }
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/firebase-messaging-sw.js')
+            .then(reg => {
+                screenLog("⚙️ SW registrado");
+                return navigator.serviceWorker.ready;
+            })
+            .then(() => screenLog("✅ SW Activo"))
+            .catch(err => screenLog("❌ Error SW: " + err.message, "error"));
+      }
+
+      // 1. Mostrar dashboard y ocultar diálogo si ya hay permiso
+      if (Notification.permission === "granted") {
+        console.log("👉 Permiso ya concedido. Iniciando normal.");
+        setTimeout(() => intentarObtenerToken(true), 1000);
+        showDashboard(true);
+        screenLog("🔔 Permisos de notificación ya activos");
+      } else {
+        // 2. Mostrar diálogo Pop-up
+        console.log("📢 Permiso aún no concedido. Mostrando diálogo.");
+        dialog.showModal(); // Usar .showModal() bloquea el fondo
+        dashboard.classList.add("blur-sm"); // Efecto visual pro
+      }
+      
+      // Inicializar el gráfico
+      try {
+          if (typeof Chart !== 'undefined') {
+              inicializarGrafico();
+              screenLog("📊 Gráfico listo");
+          } else {
+              screenLog("⚠️ Chart.js no cargó", "warn");
+          }
+      } catch (e) {
+          screenLog("❌ Error Gráfico: " + e.message, "error");
+      }
+      // Iniciar bucle de actualización de datos
+      setInterval(actualizarDashboard, 5000);
+    };
+
+    // Lógica del Botón de Activación
+    btnActivar.onclick = async () => {
+      // 1. Cambiar estado a cargando (icono de barra de progreso circular)
+      btnText.classList.add("hidden");
+      btnLoader.classList.remove("hidden");
+      btnActivar.disabled = true;
+      btnActivar.classList.add("opacity-75", "cursor-not-allowed");
+
+      // 2. Pedir permiso y obtener token
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission === "granted") {
+          console.log("👉 Permiso otorgado.");
+          await intentarObtenerToken(false); // Validamos envío de token
+          
+          // 3. Si se validó, cerramos diálogo y mostramos dashboard rico
+          if (tokenValidado) {
+            console.log("✅ Token validado. Cerrando diálogo.");
+            dialog.close();
+            showDashboard(false);
+          } else {
+            // Error en la validación (servidor apagado, etc.)
+            alert("Error validando el token en el servidor.");
+            restablecerBoton();
+          }
+        } else {
+          // Permiso denegado por el usuario
+          alert("Sin permiso, las alertas críticas no funcionarán.");
+          restablecerBoton();
+        }
+      } catch (err) {
+        console.error("Error pidiendo permiso:", err);
+        alert("Ocurrió un error inesperado.");
+        restablecerBoton();
+      }
+    };
+
+    // --- Funciones de Lógica de Negocio ---
+
+    function restablecerBoton() {
+      btnText.classList.remove("hidden");
+      btnLoader.classList.add("hidden");
+      btnActivar.disabled = false;
+      btnActivar.classList.remove("opacity-75", "cursor-not-allowed");
     }
 
-    window.activar = activar;
-    
-    (async () => {
+    function showDashboard(instante) {
+      dashboard.classList.remove("blur-sm");
+      dashboard.classList.add("transition-all", "duration-500", "opacity-100");
+    }
+
+    async function intentarObtenerToken(silencioso) {
       try {
-        console.log("🔄 Auto chequeando token...");
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (!registration || !registration.active) {
+            console.warn("⏳ SW aún no está activo, reintentando en 2s...");
+            if (!silencioso) setTimeout(() => intentarObtenerToken(false), 2000);
+            return;
+        }
 
-        const registration = await navigator.serviceWorker.ready;
-
-        const token = await getToken(messaging, {
-          vapidKey: "BF_2SfXdIy7wpn3Jek7-1N8eTRgytc0SiiEBcvcbPoDsYlVuDJcwqBDySMLRE8nx8hrSw2m-5SGRpbBXy-VLmzg",
-          serviceWorkerRegistration: registration
+        const token = await messaging.getToken({ 
+            vapidKey: vapidKey,
+            serviceWorkerRegistration: registration // Pasamos el registro explícitamente
         });
 
         if (token) {
-          console.log("🔁 Token existente:", token);
-
-          await fetch("https://suzy-hipper-textually.ngrok-free.dev/token", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ token })
-          });
-
-          console.log("📡 Token reenviado automáticamente");
+            console.log("🔑 Token obtenido:", token);
+            txtToken.innerText = "Token: Activo ✅";
+            
+            const response = await fetch(`${NGROK_URL}/token`, {
+                method: "POST",
+                headers: { 
+                    "Content-Type": "application/json",
+                    "ngrok-skip-browser-warning": "true" 
+                },
+                body: JSON.stringify({ token })
+            });
+            
+            if(response.ok) {
+                tokenValidado = true;
+                console.log("✅ Token en DB.");
+            }
         }
-
       } catch (err) {
-        console.log("⚠️ No se pudo recuperar token:", err);
+        console.error("Error en getToken:", err);
+        if(!silencioso) alert("No se pudo obtener el token de Firebase.");
       }
-    })();
-
-    onMessage(messaging, (payload) => {
-      alert(payload.notification.title + " - " + payload.notification.body);
-    });
-
-    // =========================
-    // 📊 DASHBOARD
-    // =========================
-
-    const ctx = document.getElementById("grafica").getContext("2d");
-
-    let chart = new Chart(ctx, {
-      type: "line",
-      data: {
-        labels: [],
-        datasets: [{
-          label: "Temperatura",
-          data: []
-        }]
-      }
-    });
-
-    async function cargarDatos() {
-      const res = await fetch("https://suzy-hipper-textually.ngrok-free.dev/datos");
-      const data = await res.json();
-
-      const filtrados = data.filter(d => d.temperature != null);
-
-      const labels = filtrados.map(d => d.timestamp).reverse();
-      const temps = filtrados.map(d => d.temperature).reverse();
-
-      chart.data.labels = labels;
-      chart.data.datasets[0].data = temps;
-      chart.update();
     }
 
-    setInterval(cargarDatos, 5000);
-    cargarDatos();
+    // --- Funciones del Dashboard Rico ---
+
+    function inicializarGrafico() {
+      const ctx = document.getElementById("temperaturaChart").getContext("2d");
+      myChart = new Chart(ctx, {
+        type: 'line',
+        data: { labels: [], datasets: [{
+          label: 'Temperatura Laboratorio (°C)',
+          data: [],
+          borderColor: '#3b82f6', // azul Tailwind
+          backgroundColor: 'rgba(59, 130, 246, 0.1)',
+          fill: true,
+          tension: 0.3,
+          borderWidth: 2,
+          pointRadius: 1,
+          pointBackgroundColor: '#fff',
+          pointBorderColor: '#3b82f6'
+        }] },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { title: { display: true, text: "°C" }, min: 20, max: 35 },
+            x: { grid: { display: false } }
+          }
+        }
+      });
+    }
+
+    function screenLog(msg, type = 'info') {
+        const logContent = document.getElementById("logContent");
+        const entry = document.createElement("div");
+        const time = new Date().toLocaleTimeString();
+        const color = type === 'error' ? 'text-red-500' : (type === 'warn' ? 'text-yellow-500' : 'text-green-400');
+        entry.className = `mb-1 ${color}`;
+        entry.innerText = `[${time}] ${msg}`;
+        logContent.prepend(entry);
+        console.log(msg);
+    }
+
+    function actualizarTabla(registros) {
+      const tablaCuerpo = document.getElementById("tablaCuerpo");
+      if (!tablaCuerpo) return;
+
+      // Limpiamos la tabla
+      tablaCuerpo.innerHTML = "";
+
+      // Tomamos los primeros 10 (que son los más nuevos por el ORDER BY id DESC)
+      const ultimosDiez = registros.slice(0, 10);
+
+      ultimosDiez.forEach(reg => {
+        const fila = document.createElement("tr");
+
+        // Color según el estado
+        const colorEstado = reg.estado === 'ALERTA' ? 'text-red-600 font-bold' : 'text-emerald-600';
+
+        fila.innerHTML = `
+          <td class="px-6 py-4 whitespace-nowrap text-slate-600">${reg.timestamp}</td>
+          <td class="px-6 py-4 whitespace-nowrap font-semibold text-slate-900">${reg.temperature.toFixed(2)}°C</td>
+          <td class="px-6 py-4 whitespace-nowrap ${colorEstado}">${reg.estado}</td>
+        `;
+        tablaCuerpo.appendChild(fila);
+      });
+    }
+
+    async function actualizarDashboard() {
+      try {
+        // 1. Evitar caché de Safari (Vital para iOS)
+        const timestamp = new Date().getTime();
+        const urlConCacheBuster = `${NGROK_URL}/datos?v=${timestamp}`;
+
+        screenLog(`Intentando conectar a: ${NGROK_URL}/datos...`);
+      
+        const res = await fetch(urlConCacheBuster, { 
+          method: 'GET',
+          headers: { 
+            "ngrok-skip-browser-warning": "true",
+            "Accept": "application/json"
+          } 
+        });
+      
+        if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
+      
+        const data = await res.json();
+        screenLog(`Datos recibidos: ${data.length} registros`);
+
+        if (data && data.length > 0) {
+          const ultima = data[0];
+
+          // 2. Validación de existencia de elementos (Blindaje)
+          const tempElement = document.getElementById("tempValue");
+          const statusElement = document.getElementById("reglaStatus");
+        
+          if (tempElement) {
+            tempElement.innerText = `${ultima.temperature.toFixed(2)}°C`;
+          }
+
+          if (statusElement) {
+            if (ultima.estado === 'ALERTA') {
+              statusElement.innerText = "🚨 CRÍTICO";
+              statusElement.classList.remove("text-emerald-600");
+              statusElement.classList.add("text-red-600");
+            } else {
+              statusElement.innerText = "✅ Vigilando";
+              statusElement.classList.remove("text-red-600");
+              statusElement.classList.add("text-emerald-600");
+            }
+          }
+        
+          // 3. Actualizar Gráfico solo si ya fue inicializado
+          if (typeof myChart !== 'undefined' && myChart) {
+            // Tomar solo los últimos 10 para que no se vea amontonado en móvil
+            const ultimosDiez = data.slice(0, 10).reverse();
+            myChart.data.labels = ultimosDiez.map(l => l.timestamp.split(" ")[1].substring(0,5));
+            myChart.data.datasets[0].data = ultimosDiez.map(l => l.temperature);
+            myChart.update('none');
+            actualizarTabla(data);
+          }
+        
+        } else {
+          screenLog("⚠️ La base de datos está vacía.", "warn");
+        }
+      } catch (err) {
+        // ESTO ES LO MÁS IMPORTANTE: Ver el error en el iPhone
+        screenLog(`❌ ERROR: ${err.message}`, "error");
+        console.error("Error actualizando dashboard:", err);
+      }
+    }
+
+    messaging.onMessage((payload) => {
+      console.log("¡Mensaje recibido en primer plano!", payload);
+
+      // 1. Mostrar Alerta Visual en la web (Toast)
+      mostrarToastPersonalizado(payload.notification.title, payload.notification.body);
+
+      // 2. Opcional: Forzar notificación de sistema (Vibración/Sonido)
+      // Nota: Algunos navegadores móviles aún así la bloquean si la pestaña está activa
+      if (Notification.permission === "granted") {
+        new Notification(payload.notification.title, {
+          body: payload.notification.body,
+          icon: "/icon.png" // pon una ruta válida si tienes icono
+        });
+      }
+    });
+
+    function mostrarToastPersonalizado(titulo, mensaje) {
+      // Creamos un div dinámico con Tailwind
+      const toast = document.createElement("div");
+      toast.className = "fixed top-5 right-5 z-[100] bg-white border-l-4 border-blue-600 shadow-2xl p-4 rounded-lg flex items-center gap-4 animate-bounce";
+      toast.innerHTML = `
+        <div class="bg-blue-100 p-2 rounded-full text-blue-600">
+          <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
+        </div>
+        <div>
+          <p class="font-bold text-slate-900">${titulo}</p>
+          <p class="text-sm text-slate-600">${mensaje}</p>
+        </div>
+      `;
+      document.body.appendChild(toast);
+      
+      // Sonido de alerta (opcional, requiere que el usuario haya interactuado antes)
+      const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
+      audio.play();
+      
+      // Desaparecer después de 5 segundos
+      setTimeout(() => toast.remove(), 5000);
+    }
+
   </script>
 </body>
 </html>

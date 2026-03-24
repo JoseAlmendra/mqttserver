@@ -84,9 +84,10 @@ def on_message(client, userdata, msg):
     # Guardar en SQLite [cite: 56, 61]
     conn = sqlite3.connect(DB_NAME)
     cursor = conn.cursor()
-    cursor.execute(
-    "INSERT INTO lecturas (device_id, temperature, timestamp, estado, notificacion_enviada) VALUES (?, ?, ?, ?, ?)",
-    (dev_id, temp, ts, estado, notificacion))
+    cursor.execute("""
+        INSERT INTO lecturas (device_id, temperature, timestamp, estado, notificacion_enviada)
+        VALUES (?, ?, datetime('now', 'localtime'), ?, ?)
+    """, (dev_id, temp, estado, notificacion))
     conn.commit()
     conn.close()
     print(f"[{ts}] Datos guardados: {temp}°C - Estado: {estado}")
@@ -100,27 +101,35 @@ def on_connect(client, userdata, flags, rc, properties=None):
     else:
         print(f"❌ Error de conexión. Código: {rc}")
 
-def enviar_alerta(temp, device_id):
+def enviar_alerta(temp, device_id, mensaje_personalizado=None):
     tokens = obtener_tokens()
     if not tokens:
         print("📢 Enviando a 0 dispositivos...")
         return
 
+    titulo = "🔔 Prueba de Sistema" if mensaje_personalizado else "🚨 Alerta de Temperatura"
+    cuerpo = mensaje_personalizado if mensaje_personalizado else f"El dispositivo {device_id} registró {temp}°C"
+
     print(f"📢 Enviando a {len(tokens)} dispositivos...")
     
     mensaje = messaging.MulticastMessage(
         notification=messaging.Notification(
-            title="🚨 Alerta de Temperatura",
-            body=f"El dispositivo {device_id} registró {temp}°C",
+            title=titulo,
+            body=cuerpo,
+        ),
+        apns=messaging.APNSConfig(
+            payload=messaging.APNSPayload(
+                aps=messaging.Aps(sound='default', badge=1)
+            ),
         ),
         tokens=tokens,
     )
 
     try:
+        # Usamos el método compatible con las últimas versiones
         response = messaging.send_each_for_multicast(mensaje)
-        print(f"✅ Enviado: {response.responses[0].message_id if response.responses else 'Sin respuesta'}")
+        print(f"✅ Enviado con éxito. Éxitos: {response.success_count}, Fallos: {response.failure_count}")
         
-        # Registrar la alerta en la base de datos de forma segura
         conn = sqlite3.connect(DB_NAME)
         cursor = conn.cursor()
         cursor.execute("""
@@ -129,7 +138,6 @@ def enviar_alerta(temp, device_id):
         """, (device_id, temp))
         conn.commit()
         conn.close()
-        
     except Exception as e:
         print(f"❌ Error al enviar o registrar: {e}")
 
@@ -139,7 +147,7 @@ def datos():
     conn = sqlite3.connect(DB_NAME)
     cursor = conn.cursor()
 
-    cursor.execute("SELECT device_id, temperature, timestamp, estado FROM lecturas ORDER BY timestamp DESC LIMIT 50")
+    cursor.execute("SELECT device_id, temperature, timestamp, estado FROM lecturas ORDER BY id DESC LIMIT 50")
     rows = cursor.fetchall()
     conn.close()
 
@@ -197,8 +205,19 @@ def guardar_token():
 
 @app.route("/test")
 def test():
-    enviar_alerta(35, "BPM180SENSOR")
-    return "Notificación enviada"
+    mensaje_usuario = request.args.get('texto')
+    
+    if mensaje_usuario:
+        enviar_alerta(0, "SISTEMA", mensaje_personalizado=mensaje_usuario)
+        return f"Notificación enviada a todos: {mensaje_usuario}"
+    else:
+        # Si entras solo a /test sin parámetros
+        enviar_alerta(35, "BPM180_TEST")
+        return "Notificación de prueba de temperatura enviada."
+
+@app.route("/manifest.json")
+def manifest():
+    return send_from_directory(".", "manifest.json")
 
 def start_mqtt():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
